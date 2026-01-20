@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8">
+  <title>DeepSeek API调用对话网页</title>
+  <style>
+    body { font-family: "Segoe UI", Arial, sans-serif; background: #f0f2f5; margin: 0; padding: 0; display: flex; flex-direction: column; height: 100vh; }
+    header { background: #0078d7; color: white; padding: 12px; display: flex; align-items: center; justify-content: space-between; }
+    header h2 { margin: 0; font-size: 18px; }
+    .menu-btn { background: none; border: none; color: white; font-size: 20px; cursor: pointer; }
+    .sidebar { position: fixed; top: 0; left: -280px; width: 280px; height: 100%; background: #333; color: white; padding: 20px; transition: left 0.3s ease; z-index: 1000; overflow-y: auto; }
+    .sidebar.open { left: 0; }
+    .sidebar h3 { margin-top: 0; }
+    .sidebar input { width: 100%; padding: 8px; margin: 8px 0; border: none; border-radius: 5px; }
+    .sidebar button { width: 100%; padding: 8px; margin: 5px 0; border: none; border-radius: 5px; cursor: pointer; }
+    .delete-btn { background: #d9534f; color: white; }
+    .new-btn { background: #5bc0de; color: white; }
+    .chatbox { flex: 1; padding: 15px; overflow-y: auto; background: #fff; display: flex; flex-direction: column; }
+    .message-wrapper { display: flex; margin: 10px 0; align-items: flex-end; }
+    .avatar { width: 32px; height: 32px; border-radius: 50%; margin: 0 8px; }
+    .message { padding: 10px 14px; border-radius: 18px; max-width: 70%; font-size: 14px; line-height: 1.4; }
+    .user-wrapper { justify-content: flex-end; }
+    .user .message { background: #0078d7; color: white; border-bottom-right-radius: 4px; }
+    .bot .message { background: #eaeaea; color: #333; border-bottom-left-radius: 4px; }
+    .input-area { display: flex; padding: 10px; background: #f5f5f5; border-top: 1px solid #ccc; }
+    .input-area input { flex: 1; padding: 10px; border: 1px solid #ccc; border-radius: 20px; outline: none; }
+    .input-area button { padding: 10px 16px; margin-left: 8px; background: #0078d7; color: white; border: none; border-radius: 20px; cursor: pointer; transition: background 0.3s; }
+    .input-area button:hover { background: #005fa3; }
+    .history-item { background: #444; padding: 6px; margin: 4px 0; border-radius: 5px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h2>DeepSeek API调用对话网页</h2>
+    <button class="menu-btn" onclick="toggleSidebar()">☰</button>
+  </header>
+
+  <!-- 侧边栏 -->
+  <div class="sidebar" id="sidebar">
+    <h3>API设置</h3>
+    <input type="text" id="apiKey" placeholder="输入API密钥">
+    <input type="text" id="apiUrl" value="https://api.deepseek.com/chat/completions" placeholder="输入API网址">
+
+    <h3>历史记录</h3>
+    <div id="history"></div>
+    <button class="delete-btn" onclick="clearHistory()">删除历史记录</button>
+    <button class="new-btn" onclick="newSession()">开启新的问答</button>
+  </div>
+
+  <div class="chatbox" id="chatbox"></div>
+
+  <div class="input-area">
+    <input type="text" id="userInput" placeholder="输入消息...">
+    <button onclick="sendMessage()">发送</button>
+  </div>
+
+  <script>
+    function toggleSidebar() {
+      document.getElementById("sidebar").classList.toggle("open");
+      renderHistory();
+    }
+
+    function addMessage(text, type) {
+      const chatbox = document.getElementById("chatbox");
+      const wrapper = document.createElement("div");
+      wrapper.className = "message-wrapper " + type + "-wrapper";
+
+      const avatar = document.createElement("img");
+      avatar.className = "avatar";
+      avatar.src = type === "user" 
+        ? "https://cdn-icons-png.flaticon.com/512/1946/1946429.png" 
+        : "https://cdn-icons-png.flaticon.com/512/4712/4712109.png";
+
+      const msg = document.createElement("div");
+      msg.className = "message " + type;
+      msg.textContent = text;
+
+      if (type === "user") {
+        wrapper.appendChild(msg);
+        wrapper.appendChild(avatar);
+      } else {
+        wrapper.appendChild(avatar);
+        wrapper.appendChild(msg);
+      }
+
+      chatbox.appendChild(wrapper);
+      chatbox.scrollTop = chatbox.scrollHeight;
+
+      saveHistory(text, type);
+    }
+
+    async function sendMessage() {
+      const input = document.getElementById("userInput");
+      const apiKey = document.getElementById("apiKey").value;
+      const apiUrl = document.getElementById("apiUrl").value;
+      const message = input.value.trim();
+
+      if (!message) return;
+
+      addMessage(message, "user");
+      input.value = "";
+
+      try {
+        const response = await fetch(apiUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${apiKey}`
+          },
+          body: JSON.stringify({
+            model: "deepseek-chat",
+            messages: [
+              { role: "system", content: "You are a helpful assistant." },
+              { role: "user", content: message }
+            ],
+            stream: false
+          })
+        });
+
+        const data = await response.json();
+        const reply = data.choices?.[0]?.message?.content || "API返回数据：" + JSON.stringify(data);
+        addMessage(reply, "bot");
+      } catch (error) {
+        addMessage("调用失败: " + error.message, "bot");
+      }
+    }
+
+    // 历史记录功能
+    function saveHistory(text, type) {
+      let history = JSON.parse(localStorage.getItem("chatHistory") || "[]");
+      history.push({ text, type });
+      localStorage.setItem("chatHistory", JSON.stringify(history));
+    }
+
+    function renderHistory() {
+      const historyDiv = document.getElementById("history");
+      historyDiv.innerHTML = "";
+      let history = JSON.parse(localStorage.getItem("chatHistory") || "[]");
+      history.forEach((item, index) => {
+        const div = document.createElement("div");
+        div.className = "history-item";
+        div.textContent = (item.type === "user" ? "用户: " : "助手: ") + item.text;
+        historyDiv.appendChild(div);
+      });
+    }
+
+    function clearHistory() {
+      localStorage.removeItem("chatHistory");
+      document.getElementById("history").innerHTML = "";
+      alert("历史记录已删除");
+    }
+
+    function newSession() {
+      document.getElementById("chatbox").innerHTML = "";
+      alert("已开启新的问答会话");
+    }
+  </script>
+</body>
+</html>
